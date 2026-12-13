@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>언제 만나 - 모임 일정 조율</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- QR 코드 생성 라이브러리 (모임 초대 QR) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: #FEF9E7;
+      color: #4A3728;
+      -webkit-tap-highlight-color: transparent;
+      padding-bottom: env(safe-area-inset-bottom);
+      overflow-x: hidden;
+    }
+    .card-shadow {
+      box-shadow: 0 8px 24px rgba(217, 119, 6, 0.12);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
+      color: white;
+      transition: all 0.2s ease;
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(217, 119, 6, 0.3);
+    }
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+    .btn-secondary {
+      background-color: #FFFBEB;
+      border: 2px solid #F59E0B;
+      color: #B45309;
+      transition: all 0.2s ease;
+    }
+    .btn-secondary:hover {
+      background-color: #FEF3C7;
+    }
+    /* Custom scrollbar for tables */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #FEF3C7;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #F59E0B;
+      border-radius: 4px;
+    }
+    .cell-tap {
+      user-select: none;
+      touch-action: manipulation;
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    .cell-tap {
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .cell-tap:active {
+      transform: scale(0.92);
+    }
+    button, input, select {
+      touch-action: manipulation;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start py-4 px-3 sm:py-8 sm:px-6 md:py-10">
+
+  <!-- 상단 앱 헤더 -->
+  <header class="w-full max-w-md md:max-w-2xl lg:max-w-3xl flex items-center justify-between mb-4 sm:mb-6 px-1 transition-all">
+    <div class="flex items-center gap-2 sm:gap-3 cursor-pointer" onclick="goHome()">
+      <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-500 flex items-center justify-center text-white font-extrabold text-xl sm:text-2xl shadow-md shrink-0">
+        📅
+      </div>
+      <div>
+        <h1 class="text-lg sm:text-2xl font-extrabold text-amber-900 tracking-tight leading-tight">언제 만나</h1>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <button id="shareHeaderBtn" onclick="copyInviteLink()" class="hidden items-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs sm:text-sm font-bold px-3 py-2.5 sm:px-3.5 rounded-xl border border-amber-300 transition">
+        <span>🔗 <span class="hidden xs:inline">초대 </span>링크</span>
+      </button>
+      <button onclick="openSettingsModal()" title="시간 범위 설정" class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 flex items-center justify-center text-base sm:text-lg shadow-2xs transition">
+        ⚙️
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인 컨테이너 -->
+  <main class="w-full max-w-md md:max-w-2xl lg:max-w-3xl bg-[#FDE68A]/50 border-2 border-amber-300 rounded-3xl p-4 sm:p-7 md:p-8 card-shadow backdrop-blur-sm transition-all">
+    
+    <!-- [화면 1] 홈 / 모임 정보 입력 화면 -->
+    <section id="view-home" class="space-y-4 sm:space-y-5 max-w-lg mx-auto">
+      <div id="invitedBanner" class="hidden bg-amber-100 border border-amber-400 rounded-2xl p-3.5 text-xs sm:text-sm text-amber-900 flex items-start gap-2.5">
+        <span class="text-lg shrink-0">👋</span>
+        <div>
+          <p class="font-bold">초대받은 모임에 참여합니다!</p>
+          <p class="text-[11px] sm:text-xs text-amber-800 mt-0.5">본인의 닉네임을 입력하고 일정을 등록하거나 결과를 확인하세요.</p>
+        </div>
+      </div>
+
+      <!-- 클라우드 미연결 안내 (Firebase 설정 전에는 친구와 공유가 되지 않음) -->
+      <div id="offlineBanner" class="hidden bg-rose-50 border border-rose-300 rounded-2xl p-3.5 text-xs sm:text-sm text-rose-900 flex items-start gap-2.5">
+        <span class="text-lg shrink-0">⚠️</span>
+        <div>
+          <p class="font-bold">클라우드 저장소에 연결되지 않았어요</p>
+          <p id="offlineBannerText" class="text-[11px] sm:text-xs text-rose-800 mt-0.5">지금은 이 기기에만 저장되며, 초대 링크를 보내도 친구와 일정이 공유되지 않습니다.</p>
+        </div>
+      </div>
+
+      <div class="space-y-3.5 sm:space-y-4">
+        <div>
+          <label class="block text-xs sm:text-sm font-bold text-amber-900 mb-1.5">모임명</label>
+          <input type="text" id="inputGroupName" placeholder="예: 스터디 모임, 동아리 회의, 친구 모임" 
+            class="w-full px-4 py-3 sm:py-3.5 rounded-2xl bg-white border-2 border-amber-300 focus:border-amber-500 focus:outline-none text-sm sm:text-base text-amber-950 font-medium placeholder-amber-300" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+          <div>
+            <label class="block text-xs sm:text-sm font-bold text-amber-900 mb-1.5">모임인원 (명)</label>
+            <input type="number" id="inputMemberCount" min="2" max="15" value="4" placeholder="총 인원수 (예: 4)" 
+              class="w-full px-4 py-3 sm:py-3.5 rounded-2xl bg-white border-2 border-amber-300 focus:border-amber-500 focus:outline-none text-sm sm:text-base text-amber-950 font-medium placeholder-amber-300" />
+          </div>
+
+          <div>
+            <label class="block text-xs sm:text-sm font-bold text-amber-900 mb-1.5">내 닉네임 (모임원 이름)</label>
+            <input type="text" id="inputNickname" placeholder="예: 김민수" 
+              class="w-full px-4 py-3 sm:py-3.5 rounded-2xl bg-white border-2 border-amber-300 focus:border-amber-500 focus:outline-none text-sm sm:text-base text-amber-950 font-medium placeholder-amber-300" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 링크 복사 및 공유 버튼 -->
+      <div class="pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button onclick="createAndCopyLink()" class="w-full py-3 sm:py-3.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+            <span>🔗 모임 초대 링크 복사하기</span>
+          </button>
+          <button onclick="showInviteQr()" class="w-full py-3 sm:py-3.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+            <span>📱 QR로 모임 참여하기</span>
+          </button>
+        </div>
+        <p class="text-[11px] sm:text-xs text-amber-800/80 text-center mt-1.5">모임명과 인원을 정한 뒤 링크를 복사해 단톡방에 공유하거나, QR을 보여주세요!</p>
+      </div>
+
+      <hr class="border-amber-300/70" />
+
+      <!-- 메인 액션 버튼 2개 (와이어프레임 반영 - 태블릿 이상 2열 배치) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
+        <button onclick="startScheduleEntry()" class="w-full py-3.5 sm:py-4 rounded-2xl btn-primary font-extrabold text-sm sm:text-base shadow-md flex items-center justify-center gap-2">
+          <span>✏️ 일정 기록 하기</span>
+        </button>
+        <button onclick="openResultsView()" class="w-full py-3.5 sm:py-4 rounded-2xl btn-secondary font-extrabold text-sm sm:text-base flex items-center justify-center gap-2">
+          <span>📊 일정확인</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- [화면 2] 평일 / 주말 선택 화면 -->
+    <section id="view-select-type" class="hidden space-y-5 sm:space-y-6 py-1 sm:py-2">
+      <div class="flex items-center justify-between gap-2">
+        <button onclick="switchView('view-home')" class="text-xs sm:text-sm font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1 py-2 px-3 rounded-xl hover:bg-amber-200/50">
+          ← 뒤로
+        </button>
+        <span id="badgeUserInfo" class="text-xs sm:text-sm font-bold bg-amber-200 text-amber-900 px-3 py-1.5 rounded-full truncate max-w-[200px] sm:max-w-xs"></span>
+      </div>
+
+      <div class="text-center space-y-1">
+        <h2 class="text-lg sm:text-xl font-extrabold text-amber-950">어떤 일정을 기록할까요?</h2>
+        <p class="text-xs sm:text-sm text-amber-800">평일과 주말 일정을 각각 입력할 수 있어요.</p>
+      </div>
+
+      <!-- 태블릿/PC에서는 평일/주말 카드를 나란히 2열 배치 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+        <!-- 평일 일정 기록 버튼 -->
+        <button onclick="openGrid('weekday')" class="w-full p-5 sm:p-6 rounded-3xl bg-white hover:bg-amber-50 border-2 border-amber-400 shadow-sm transition text-left group flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-base sm:text-lg font-extrabold text-amber-900 group-hover:text-amber-600 transition">🗓️ 평일 일정 기록</span>
+              <span id="weekdayStatusBadge" class="text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 shrink-0">입력하기 →</span>
+            </div>
+            <p id="weekdayRangeText" class="text-xs sm:text-sm font-semibold text-amber-700">시간 16:00 - 23:00 (월-금)</p>
+          </div>
+          <p class="text-[11px] sm:text-xs text-amber-600/80 mt-2">학교·일과 후 저녁 시간대</p>
+        </button>
+
+        <!-- 주말 일정 기록 버튼 -->
+        <button onclick="openGrid('weekend')" class="w-full p-5 sm:p-6 rounded-3xl bg-white hover:bg-amber-50 border-2 border-amber-400 shadow-sm transition text-left group flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-base sm:text-lg font-extrabold text-amber-900 group-hover:text-amber-600 transition">🏡 주말 일정 기록</span>
+              <span id="weekendStatusBadge" class="text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 shrink-0">입력하기 →</span>
+            </div>
+            <p id="weekendRangeText" class="text-xs sm:text-sm font-semibold text-amber-700">시간 09:00 - 23:00 (토, 일)</p>
+          </div>
+          <p class="text-[11px] sm:text-xs text-amber-600/80 mt-2">오전부터 저녁까지 여유 있는 주말 시간대</p>
+        </button>
+      </div>
+
+      <div class="pt-1 sm:pt-2 max-w-md mx-auto">
+        <button onclick="saveAndGoResults()" class="w-full py-3.5 sm:py-4 rounded-2xl btn-primary font-extrabold text-sm sm:text-base shadow-md">
+          ✅ 입력 완료 및 일정확인 하기
+        </button>
+      </div>
+    </section>
+
+    <!-- [화면 3] 시간표 그리드 입력 화면 (평일 / 주말 공용) -->
+    <section id="view-grid" class="hidden space-y-3.5 sm:space-y-4">
+      <div class="flex items-center justify-between gap-1.5">
+        <button onclick="switchView('view-select-type')" class="text-xs sm:text-sm font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1 py-2 px-2.5 rounded-xl hover:bg-amber-200/50 shrink-0">
+          ← 이전
+        </button>
+        <h2 id="gridTitle" class="text-sm sm:text-lg font-extrabold text-amber-950 text-center truncate">평일 일정 기록</h2>
+        <button onclick="switchGridMode()" id="toggleGridBtn" class="text-[11px] sm:text-xs font-bold bg-amber-200 hover:bg-amber-300 text-amber-900 px-2.5 sm:px-3 py-2 rounded-xl transition shrink-0">
+          주말로 전환
+        </button>
+      </div>
+
+      <!-- 상태 선택 브러시 (동그라미 / 세모 / 엑스) -->
+      <div class="bg-white p-3 sm:p-4 rounded-2xl border border-amber-300 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs sm:text-sm font-bold text-amber-900">1. 상태를 고른 뒤 표의 칸을 눌러주세요!</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="fillAllCurrentGrid('O')" class="text-[11px] sm:text-xs font-extrabold px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 transition">전체 ⭕</button>
+            <button type="button" onclick="fillAllCurrentGrid('X')" class="text-[11px] sm:text-xs font-extrabold px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 transition">전체 ❌</button>
+            <button type="button" onclick="fillAllCurrentGrid('')" class="text-[11px] sm:text-xs font-bold px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 transition">초기화</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 sm:gap-3">
+          <button type="button" onclick="selectBrush('O')" id="brush-O" class="brush-btn py-2.5 sm:py-3 px-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-800 font-extrabold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 shadow-sm">
+            <span class="text-base sm:text-lg">⭕</span>
+            <span>가능</span>
+          </button>
+          <button type="button" onclick="selectBrush('T')" id="brush-T" class="brush-btn py-2.5 sm:py-3 px-2 rounded-xl border-2 border-transparent bg-amber-50 text-amber-800 font-extrabold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2">
+            <span class="text-base sm:text-lg">🔺</span>
+            <span>온라인만</span>
+          </button>
+          <button type="button" onclick="selectBrush('X')" id="brush-X" class="brush-btn py-2.5 sm:py-3 px-2 rounded-xl border-2 border-transparent bg-rose-50 text-rose-800 font-extrabold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2">
+            <span class="text-base sm:text-lg">❌</span>
+            <span>불가능</span>
+          </button>
+        </div>
+        <p class="text-[11px] sm:text-xs text-amber-700 text-center">💡 칸을 연속으로 누르면 ⭕ → 🔺 → ❌ → 빈칸 순으로도 바뀝니다.<br>✋ 꾹 누른 채 끌면 여러 칸을 한 번에 칠해요 (PC는 클릭 후 드래그)</p>
+      </div>
+
+      <!-- 시간표 그리드 테이블 -->
+      <div class="bg-white rounded-2xl border-2 border-amber-300 overflow-hidden shadow-inner">
+        <div class="max-h-[52vh] sm:max-h-[440px] md:max-h-[500px] overflow-y-auto overflow-x-auto">
+          <table class="w-full text-center border-collapse table-fixed">
+            <thead id="gridHead" class="bg-amber-100 sticky top-0 z-10 text-amber-950 font-extrabold text-xs sm:text-sm border-b-2 border-amber-300">
+              <!-- JS 동적 생성 -->
+            </thead>
+            <tbody id="gridBody" class="divide-y divide-amber-200/70 text-xs sm:text-sm">
+              <!-- JS 동적 생성 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 저장 버튼 -->
+      <div class="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
+        <button onclick="saveCurrentGridAndBack()" class="py-3.5 sm:py-4 rounded-2xl btn-secondary font-extrabold text-xs sm:text-sm">
+          💾 임시저장 후 목록
+        </button>
+        <button onclick="saveAndGoResults()" class="py-3.5 sm:py-4 rounded-2xl btn-primary font-extrabold text-xs sm:text-sm shadow-md">
+          ✅ 등록완료 & 결과보기
+        </button>
+      </div>
+    </section>
+
+    <!-- [화면 4] 일정확인 결과 화면 (1순위, 2순위, 전체시간표 열어보기) -->
+    <section id="view-results" class="hidden space-y-4 sm:space-y-5">
+      <div class="flex items-center justify-between gap-2">
+        <button onclick="switchView('view-home')" class="text-xs sm:text-sm font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1 py-2 px-2.5 rounded-xl hover:bg-amber-200/50">
+          ← 홈으로
+        </button>
+        <button onclick="startScheduleEntry()" class="text-xs sm:text-sm font-bold bg-amber-500 text-white px-3.5 py-2 rounded-xl shadow-sm hover:bg-amber-600 transition">
+          ✏️ 내 일정 수정/등록
+        </button>
+      </div>
+
+      <!-- 태블릿/PC에서는 모임 요약과 추천 결과를 2컬럼 그리드로 배치 -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-start">
+        <!-- 좌측(모바일 상단): 모임 요약 및 초대 링크 -->
+        <div class="md:col-span-5 space-y-3 sm:space-y-4">
+          <div class="bg-white rounded-2xl p-4 sm:p-5 border-2 border-amber-300 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h2 id="resGroupName" class="text-base sm:text-lg font-extrabold text-amber-950 truncate">모임명</h2>
+              <span id="resMemberProgress" class="text-xs font-extrabold bg-amber-100 text-amber-900 px-3 py-1 rounded-full shrink-0">0 / 4명 참여</span>
+            </div>
+            <div id="resMemberChips" class="flex flex-wrap gap-1.5 pt-1">
+              <!-- 참여한 모임원 칩 목록 -->
+            </div>
+          </div>
+
+          <button onclick="copyInviteLink()" class="w-full py-3.5 px-4 rounded-2xl bg-amber-200/80 hover:bg-amber-200 text-amber-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+            <span>🔗 아직 등록 안 한 친구에게 링크 보내기</span>
+          </button>
+          <button onclick="showInviteQr()" class="w-full py-3.5 px-4 rounded-2xl bg-amber-200/80 hover:bg-amber-200 text-amber-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+            <span>📱 QR로 모임 참여하기</span>
+          </button>
+        </div>
+
+        <!-- 우측(모바일 하단): 1순위 & 2순위 추천 영역 -->
+        <div class="md:col-span-7 bg-[#FFFBEB] rounded-3xl p-4 sm:p-5 border-2 border-emerald-400/70 space-y-4 shadow-sm">
+          <h3 class="text-sm sm:text-base font-extrabold text-emerald-900 flex items-center gap-1.5">
+            <span>🏆 추천 모임 시간</span>
+          </h3>
+
+          <!-- 아직 일정을 입력하지 않은 인원 안내 -->
+          <div id="resPendingNotice" class="hidden p-3 rounded-2xl bg-amber-100 border border-amber-400 text-xs font-semibold text-amber-900"></div>
+
+          <!-- 1순위 -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-3 py-1 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-800 font-extrabold text-xs shrink-0">
+                1순위
+              </span>
+              <span id="rank1Label" class="text-xs font-semibold text-emerald-800">모두가 가능한 시간 (온라인 포함)</span>
+            </div>
+            <div id="rank1List" class="space-y-2">
+              <!-- 1순위 결과 리스트 -->
+            </div>
+          </div>
+
+          <hr class="border-amber-200" />
+
+          <!-- 2순위 -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-3 py-1 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-800 font-extrabold text-xs shrink-0">
+                2순위
+              </span>
+              <span class="text-xs font-semibold text-amber-800">1명 제외 나머지 인원 가능</span>
+            </div>
+            <div id="rank2List" class="space-y-2">
+              <!-- 2순위 결과 리스트 -->
+            </div>
+          </div>
+
+          <!-- 전체시간표 열어보기 버튼 -->
+          <div class="pt-1 sm:pt-2">
+            <button onclick="openAllSchedulesModal()" class="w-full py-3.5 sm:py-4 rounded-2xl border-2 border-emerald-600 bg-white hover:bg-emerald-50 text-emerald-800 font-extrabold text-xs sm:text-sm transition shadow-sm flex items-center justify-center gap-2">
+              <span>📋 전체시간표 열어보기</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- [모달] 전체시간표 열어보기 -->
+  <div id="allSchedulesModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 hidden items-center justify-center p-2.5 sm:p-5">
+    <div class="bg-[#FEF9E7] border-2 border-amber-400 rounded-3xl w-full max-w-2xl lg:max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- 모달 헤더 -->
+      <div class="p-3.5 sm:p-5 bg-amber-100 border-b border-amber-300 flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm sm:text-lg font-extrabold text-amber-950">📋 전체 모임원 일정 현황</h3>
+          <p class="text-[11px] sm:text-xs text-amber-800">칸을 터치하면 해당 시간대 모임원별 상태를 자세히 볼 수 있어요.</p>
+        </div>
+        <button onclick="closeAllSchedulesModal()" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-amber-300 text-amber-900 font-extrabold hover:bg-amber-50 shrink-0">
+          ✕
+        </button>
+      </div>
+
+      <!-- 탭 전환 (평일 / 주말) & 범례 -->
+      <div class="px-3.5 sm:px-5 pt-3 pb-2.5 bg-white border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex gap-1.5">
+          <button onclick="switchModalTab('weekday')" id="modalTabWeekday" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-500 text-white">
+            평일 (월-금)
+          </button>
+          <button onclick="switchModalTab('weekend')" id="modalTabWeekend" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-100 text-amber-800">
+            주말 (토-일)
+          </button>
+        </div>
+        <div class="flex items-center gap-2.5 text-[11px] sm:text-xs font-bold text-amber-900">
+          <span>⭕ 가능</span>
+          <span>🔺 온라인</span>
+          <span>❌ 불가</span>
+        </div>
+      </div>
+
+      <!-- 전체 시간표 테이블 영역 -->
+      <div class="p-2.5 sm:p-4 overflow-auto flex-1 bg-white">
+        <table class="w-full text-center border-collapse table-fixed text-xs sm:text-sm">
+          <thead id="allTableHead" class="bg-amber-100 text-amber-950 font-extrabold sticky top-0 z-10">
+          </thead>
+          <tbody id="allTableBody" class="divide-y divide-amber-200">
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 선택된 시간대 상세 보기 바 -->
+      <div id="slotDetailBox" class="p-3.5 sm:p-4 bg-amber-50 border-t border-amber-300 text-xs sm:text-sm text-amber-950 min-h-[68px] flex items-center justify-between">
+        <span class="text-amber-700 font-medium">👆 위 시간표에서 시간 칸을 눌러 모임원별 응답을 확인하세요.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 커스텀 토스트 메시지 (alert 대체) -->
+  <div id="toastBox" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-amber-950 text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-2xl shadow-xl z-[60] opacity-0 pointer-events-none transition-opacity duration-300 text-center max-w-[90vw]">
+  </div>
+
+  <!-- [모달] 시간 범위 설정 -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 hidden items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#FEF9E7] border-2 border-amber-400 rounded-3xl w-full max-w-sm sm:max-w-md shadow-2xl overflow-hidden">
+      <div class="p-4 sm:p-5 bg-amber-100 border-b border-amber-300 flex items-center justify-between">
+        <h3 class="text-base sm:text-lg font-extrabold text-amber-950">⚙️ 모임 가능 시간대 설정</h3>
+        <button onclick="closeSettingsModal()" class="w-9 h-9 rounded-xl bg-white border border-amber-300 text-amber-900 font-extrabold hover:bg-amber-50">
+          ✕
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-4 sm:space-y-5">
+        <p id="settingsLockNote" class="hidden p-3 rounded-2xl bg-amber-100 border border-amber-400 text-xs font-semibold text-amber-900">
+          🔒 시간 설정은 모임을 만든 사람만 바꿀 수 있어요.
+        </p>
+        <!-- 평일 시간 설정 -->
+        <div class="bg-white p-4 rounded-2xl border border-amber-300 space-y-2.5">
+          <p class="text-xs sm:text-sm font-extrabold text-amber-950">🗓️ 평일 (월-금) 시간 범위</p>
+          <div class="grid grid-cols-2 gap-2.5 sm:gap-3 items-center">
+            <div>
+              <label class="block text-[11px] sm:text-xs font-bold text-amber-700 mb-1">시작 시간</label>
+              <select id="setWeekdayStart" class="w-full px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm font-bold text-amber-950 focus:outline-none focus:border-amber-500"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] sm:text-xs font-bold text-amber-700 mb-1">종료 시간</label>
+              <select id="setWeekdayEnd" class="w-full px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm font-bold text-amber-950 focus:outline-none focus:border-amber-500"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 주말 시간 설정 -->
+        <div class="bg-white p-4 rounded-2xl border border-amber-300 space-y-2.5">
+          <p class="text-xs sm:text-sm font-extrabold text-amber-950">🏡 주말 (토-일) 시간 범위</p>
+          <div class="grid grid-cols-2 gap-2.5 sm:gap-3 items-center">
+            <div>
+              <label class="block text-[11px] sm:text-xs font-bold text-amber-700 mb-1">시작 시간</label>
+              <select id="setWeekendStart" class="w-full px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm font-bold text-amber-950 focus:outline-none focus:border-amber-500"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] sm:text-xs font-bold text-amber-700 mb-1">종료 시간</label>
+              <select id="setWeekendEnd" class="w-full px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm font-bold text-amber-950 focus:outline-none focus:border-amber-500"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="resetTimeSettings()" class="px-3.5 py-3.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs sm:text-sm transition">
+            기본값 복원
+          </button>
+          <button type="button" onclick="saveTimeSettings()" class="flex-1 py-3.5 rounded-2xl btn-primary font-extrabold text-xs sm:text-sm shadow-md">
+            설정 저장하기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- [모달] QR로 모임 참여하기 -->
+  <div id="qrModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 hidden items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#FEF9E7] border-2 border-amber-400 rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden">
+      <div class="p-4 sm:p-5 bg-amber-100 border-b border-amber-300 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base sm:text-lg font-extrabold text-amber-950">📱 QR로 모임 참여하기</h3>
+          <p id="qrGroupName" class="text-[11px] sm:text-xs text-amber-800 truncate"></p>
+        </div>
+        <button onclick="closeQrModal()" class="w-9 h-9 rounded-xl bg-white border border-amber-300 text-amber-900 font-extrabold hover:bg-amber-50 shrink-0">
+          ✕
+        </button>
+      </div>
+      <div class="p-4 sm:p-5 space-y-3.5 text-center">
+        <p class="text-xs sm:text-sm font-bold text-amber-900">친구 휴대폰 카메라로 QR을 찍으면<br>바로 우리 모임에 참여할 수 있어요.</p>
+        <div class="bg-white rounded-2xl border-2 border-amber-300 p-3 sm:p-4 flex items-center justify-center">
+          <div id="qrBox" class="w-full max-w-[240px] aspect-square flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"></div>
+        </div>
+        <p id="qrLinkText" class="text-[10px] sm:text-[11px] text-amber-700 break-all max-h-12 overflow-y-auto"></p>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="downloadQrImage()" class="py-3 rounded-2xl btn-secondary font-extrabold text-xs sm:text-sm">
+            💾 QR 이미지 저장
+          </button>
+          <button type="button" onclick="closeQrModal()" class="py-3 rounded-2xl btn-primary font-extrabold text-xs sm:text-sm shadow-md">
+            확인
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase 및 애플리케이션 로직 -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // --- 1. 상수 및 설정 ---
+    const WEEKDAYS = ['월', '화', '수', '목', '금'];
+    const WEEKEND_DAYS = ['토', '일'];
+    let WEEKDAY_HOURS = [16, 17, 18, 19, 20, 21, 22]; // 16:00~23:00 (시작 시간 기준)
+    let WEEKEND_HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]; // 09:00~23:00
+
+    function buildHourRange(start, end) {
+      const arr = [];
+      for (let h = start; h < end; h++) arr.push(h);
+      return arr;
+    }
+
+    // 상태 표기 매핑
+    const STATUS_META = {
+      'O': { icon: '⭕', label: '가능', bg: 'bg-emerald-50', text: 'text-emerald-700' },
+      'T': { icon: '🔺', label: '온라인만', bg: 'bg-amber-50', text: 'text-amber-700' },
+      'X': { icon: '❌', label: '불가능', bg: 'bg-rose-50', text: 'text-rose-700' },
+      '':  { icon: '', label: '미입력', bg: 'bg-white', text: 'text-gray-400' }
+    };
+
+    // --- 2. 애플리케이션 상태 ---
+    let appState = {
+      groupId: null,
+      groupName: '',
+      memberCount: 4,
+      nickname: '',
+      timeSettings: {
+        weekdayStart: 16,
+        weekdayEnd: 23,
+        weekendStart: 9,
+        weekendEnd: 23
+      },
+      currentGridMode: 'weekday', // 'weekday' | 'weekend'
+      selectedBrush: 'O',         // 'O' | 'T' | 'X'
+      mySchedule: {},             // key: "월_16" -> 'O' | 'T' | 'X'
+      membersData: {},            // { [nickname]: { nickname, schedule: {}, updatedAt } }
+      modalTab: 'weekday'
+    };
+
+    function applyTimeSettings(settings) {
+      if (!settings) return;
+      const wdStart = Number(settings.weekdayStart ?? 16);
+      const wdEnd = Number(settings.weekdayEnd ?? 23);
+      const weStart = Number(settings.weekendStart ?? 9);
+      const weEnd = Number(settings.weekendEnd ?? 23);
+
+      appState.timeSettings = {
+        weekdayStart: wdStart,
+        weekdayEnd: wdEnd,
+        weekendStart: weStart,
+        weekendEnd: weEnd
+      };
+      WEEKDAY_HOURS = buildHourRange(wdStart, wdEnd);
+      WEEKEND_HOURS = buildHourRange(weStart, weEnd);
+
+      const fmt = (h) => `${String(h).padStart(2, '0')}:00`;
+      const wdTextEl = document.getElementById('weekdayRangeText');
+      const weTextEl = document.getElementById('weekendRangeText');
+      if (wdTextEl) wdTextEl.textContent = `시간 ${fmt(wdStart)} - ${fmt(wdEnd)} (월-금)`;
+      if (weTextEl) weTextEl.textContent = `시간 ${fmt(weStart)} - ${fmt(weEnd)} (토, 일)`;
+    }
+
+    // --- 3. Firebase 초기화 (실시간 모임 공유 지원) ---
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let unsubscribeGroup = null;
+    let unsubscribeMembers = null;
+    // =====================================================================
+    // ★ 여기에 내 Firebase 프로젝트 설정값을 붙여넣으세요 ★
+    // Firebase 콘솔 → 프로젝트 설정 → 내 앱(웹) → "firebaseConfig" 값
+    // 비워두면 제미나이 캔버스 안에서만 공유가 동작하고, 그 외에는 이 기기에만 저장됩니다.
+    // =====================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBegNzhul_PhAB1kOaa572U8lDqHSi75fM",
+      authDomain: "when-to-meet-59124.firebaseapp.com",
+      projectId: "when-to-meet-59124",
+      storageBucket: "when-to-meet-59124.firebasestorage.app",
+      messagingSenderId: "1098741600456",
+      appId: "1:1098741600456:web:fa830afa10b42caefc55fd"
+    };
+
+    const hasOwnConfig = !!(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
+    const appId = (!hasOwnConfig && typeof __app_id !== 'undefined') ? __app_id : 'when-to-meet-app';
+
+    async function initBackend() {
+      try {
+        let firebaseConfig = null;
+        let usingCanvas = false;
+        if (hasOwnConfig) {
+          firebaseConfig = FIREBASE_CONFIG;
+        } else if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+          firebaseConfig = JSON.parse(__firebase_config);
+          usingCanvas = true;
+        }
+
+        if (firebaseConfig) {
+          const app = initializeApp(firebaseConfig);
+          db = getFirestore(app);
+          auth = getAuth(app);
+
+          // 제미나이 캔버스 전용 토큰은 캔버스 설정일 때만 사용
+          if (usingCanvas && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            currentUser = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          }
+        }
+      } catch (err) {
+        console.warn("클라우드 연결 실패 (이 기기에만 저장됩니다):", err);
+        db = null;
+        currentUser = null;
+      }
+      updateOfflineBanner();
+      parseUrlParameters();
+    }
+
+    function updateOfflineBanner() {
+      const banner = document.getElementById('offlineBanner');
+      const text = document.getElementById('offlineBannerText');
+      const isFile = window.location.protocol === 'file:';
+      if (db && currentUser && !isFile) {
+        banner.classList.add('hidden');
+        return;
+      }
+      const msgs = [];
+      if (!(db && currentUser)) {
+        msgs.push('지금은 이 기기에만 저장되며, 초대 링크를 보내도 친구와 일정이 공유되지 않습니다. (코드의 FIREBASE_CONFIG 설정 필요)');
+      }
+      if (isFile) {
+        msgs.push('내 컴퓨터의 파일로 열려 있어서 초대 링크를 친구가 열 수 없어요. Netlify·GitHub Pages 등 웹에 올려서 사용하세요.');
+      }
+      text.textContent = msgs.join(' ');
+      banner.classList.remove('hidden');
+      banner.classList.add('flex');
+    }
+
+    // --- 브라우저 저장소(localStorage) 도우미 ---
+    const LS_KEYS = {
+      owned: 'wtm_owned_groups',
+      nick: (gid) => `wtm_nick_${gid}`,
+      draft: (gid, nick) => `wtm_draft_${gid}_${nick}`
+    };
+    function lsGet(key, fallback) {
+      try {
+        const v = localStorage.getItem(key);
+        return v === null ? fallback : JSON.parse(v);
+      } catch (e) { return fallback; }
+    }
+    function lsSet(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    }
+
+    // 모임을 이 기기에서 만들었는지 (만든 사람만 모임 정보/시간 설정 변경 가능)
+    function isGroupOwner() {
+      if (!appState.groupId) return true;
+      return lsGet(LS_KEYS.owned, []).includes(appState.groupId);
+    }
+    function markGroupOwned(gid) {
+      const owned = lsGet(LS_KEYS.owned, []);
+      if (!owned.includes(gid)) {
+        owned.push(gid);
+        lsSet(LS_KEYS.owned, owned);
+      }
+    }
+
+    // 초대받은 사람은 모임명/인원 입력칸 잠금
+    function lockGroupInputs() {
+      ['inputGroupName', 'inputMemberCount'].forEach(id => {
+        const el = document.getElementById(id);
+        el.readOnly = true;
+        el.classList.add('bg-amber-50', 'text-amber-700', 'cursor-not-allowed');
+        el.title = '모임 정보는 모임을 만든 사람만 바꿀 수 있어요.';
+      });
+    }
+
+    // 내 일정 불러오기: 이 기기의 임시본과 클라우드 저장본 중 더 최신 것을 사용
+    function loadMySchedule(nickname) {
+      const draft = appState.groupId ? lsGet(LS_KEYS.draft(appState.groupId, nickname), null) : null;
+      const saved = appState.membersData[nickname];
+      const draftTime = draft ? (draft.updatedAt || 0) : -1;
+      const savedTime = saved ? (saved.updatedAt || 0) : -1;
+      if (draft && draftTime >= savedTime) return { ...(draft.schedule || {}) };
+      if (saved && saved.schedule) return { ...saved.schedule };
+      return {};
+    }
+
+    // 입력할 때마다 이 기기에 자동 저장 (새로고침해도 유지)
+    function saveDraft() {
+      if (!appState.groupId || !appState.nickname) return;
+      lsSet(LS_KEYS.draft(appState.groupId, appState.nickname), {
+        schedule: appState.mySchedule,
+        updatedAt: Date.now()
+      });
+    }
+
+    // --- 4. URL 파라미터 파싱 및 초대 링크 처리 ---
+    function parseUrlParameters() {
+      const params = new URLSearchParams(window.location.search);
+      const gid = params.get('group');
+      const gname = params.get('name');
+      const gcount = params.get('count');
+      const sharedData = params.get('data'); // 오프라인/단독 환경에서도 링크로 데이터 공유 가능하도록 백업 인코딩
+      const wds = params.get('wds');
+      const wde = params.get('wde');
+      const wes = params.get('wes');
+      const wee = params.get('wee');
+
+      if (wds && wde && wes && wee) {
+        applyTimeSettings({
+          weekdayStart: parseInt(wds, 10),
+          weekdayEnd: parseInt(wde, 10),
+          weekendStart: parseInt(wes, 10),
+          weekendEnd: parseInt(wee, 10)
+        });
+      }
+
+      if (gid) {
+        appState.groupId = gid;
+        if (gname) {
+          appState.groupName = decodeURIComponent(gname);
+          document.getElementById('inputGroupName').value = appState.groupName;
+        }
+        if (gcount) {
+          appState.memberCount = parseInt(gcount, 10) || 4;
+          document.getElementById('inputMemberCount').value = appState.memberCount;
+        }
+        if (isGroupOwner()) {
+          // 내가 만든 모임을 새로고침한 경우: 초대 배너 대신 그대로 편집 가능
+        } else {
+          document.getElementById('invitedBanner').classList.remove('hidden');
+          lockGroupInputs();
+        }
+        document.getElementById('shareHeaderBtn').classList.remove('hidden');
+        document.getElementById('shareHeaderBtn').classList.add('flex');
+
+        // 이 기기에서 전에 쓴 닉네임 복원
+        const savedNick = lsGet(LS_KEYS.nick(gid), '');
+        if (savedNick && !document.getElementById('inputNickname').value) {
+          document.getElementById('inputNickname').value = savedNick;
+        }
+        // 클라우드 미연결 시: 이 기기에 저장해 둔 내 일정을 결과에 다시 반영
+        if (savedNick && !(db && currentUser) && !appState.membersData[savedNick]) {
+          const draft = lsGet(LS_KEYS.draft(gid, savedNick), null);
+          if (draft && draft.schedule && Object.keys(draft.schedule).length > 0) {
+            appState.membersData[savedNick] = { nickname: savedNick, schedule: { ...draft.schedule }, updatedAt: draft.updatedAt || 0 };
+          }
+        }
+
+        if (sharedData) {
+          try {
+            const parsed = JSON.parse(decodeURIComponent(atob(sharedData)));
+            if (parsed && typeof parsed === 'object') {
+              appState.membersData = parsed;
+            }
+          } catch (e) { /* 무시 */ }
+        }
+
+        subscribeToGroupData(gid);
+      }
+    }
+
+    // Firestore 실시간 구독
+    function subscribeToGroupData(groupId) {
+      if (!db || !currentUser) return;
+
+      // 모임 메타 정보 구독
+      const groupDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'meet_groups', groupId);
+      if (unsubscribeGroup) unsubscribeGroup();
+      unsubscribeGroup = onSnapshot(groupDocRef, (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.groupName) {
+            appState.groupName = data.groupName;
+            document.getElementById('inputGroupName').value = data.groupName;
+          }
+          if (data.memberCount) {
+            appState.memberCount = data.memberCount;
+            document.getElementById('inputMemberCount').value = data.memberCount;
+          }
+          if (data.timeSettings) {
+            applyTimeSettings(data.timeSettings);
+            if (!document.getElementById('view-grid').classList.contains('hidden')) {
+              renderGrid();
+            }
+            if (!document.getElementById('allSchedulesModal').classList.contains('hidden')) {
+              renderAllSchedulesModal();
+            }
+          }
+          if (!document.getElementById('view-results').classList.contains('hidden')) {
+            renderResults();
+          }
+        }
+      }, (err) => console.error("모임 정보 구독 오류:", err));
+
+      // 모임원 일정 컬렉션 구독 (규칙 준수: 단순 collection 쿼리)
+      const membersColRef = collection(db, 'artifacts', appId, 'public', 'data', `meet_members_${groupId}`);
+      if (unsubscribeMembers) unsubscribeMembers();
+      unsubscribeMembers = onSnapshot(membersColRef, (snapshot) => {
+        const updatedMembers = {};
+        snapshot.forEach((docSnap) => {
+          const m = docSnap.data();
+          if (m && m.nickname) {
+            updatedMembers[m.nickname] = m;
+          }
+        });
+        appState.membersData = { ...appState.membersData, ...updatedMembers };
+
+        // 내 닉네임이 이미 등록되어 있다면 기존 일정 불러오기
+        if (appState.nickname && appState.membersData[appState.nickname] && Object.keys(appState.mySchedule).length === 0) {
+          appState.mySchedule = loadMySchedule(appState.nickname);
+        }
+
+        if (!document.getElementById('view-results').classList.contains('hidden')) {
+          renderResults();
+        }
+        if (!document.getElementById('allSchedulesModal').classList.contains('hidden')) {
+          renderAllSchedulesModal();
+        }
+      }, (err) => console.error("모임원 일정 구독 오류:", err));
+    }
+
+    // 모임 ID 확보 또는 생성
+    async function ensureGroupCreated() {
+      // 초대받은 사람은 모임 정보를 덮어쓰지 않음
+      if (appState.groupId && !isGroupOwner()) {
+        return true;
+      }
+
+      const nameInput = document.getElementById('inputGroupName').value.trim();
+      const countInput = parseInt(document.getElementById('inputMemberCount').value, 10);
+
+      if (!nameInput) {
+        showToast('모임명을 먼저 입력해주세요!');
+        document.getElementById('inputGroupName').focus();
+        return false;
+      }
+      if (!countInput || countInput < 2) {
+        showToast('모임인원은 2명 이상으로 입력해주세요!');
+        document.getElementById('inputMemberCount').focus();
+        return false;
+      }
+
+      appState.groupName = nameInput;
+      appState.memberCount = countInput;
+
+      if (!appState.groupId) {
+        appState.groupId = 'grp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
+        markGroupOwned(appState.groupId);
+      }
+      // 새로고침해도 같은 모임이 유지되도록 주소창에 모임 정보 반영
+      try {
+        window.history.replaceState({}, '', buildInviteUrl(false));
+      } catch (e) {}
+
+      // Firestore에 모임 메타 저장
+      if (db && currentUser) {
+        try {
+          const groupDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'meet_groups', appState.groupId);
+          await setDoc(groupDocRef, {
+            groupName: appState.groupName,
+            memberCount: appState.memberCount,
+            timeSettings: appState.timeSettings,
+            updatedAt: Date.now()
+          }, { merge: true });
+          subscribeToGroupData(appState.groupId);
+        } catch (e) {
+          console.error("모임 저장 오류:", e);
+        }
+      }
+
+      document.getElementById('shareHeaderBtn').classList.remove('hidden');
+      document.getElementById('shareHeaderBtn').classList.add('flex');
+      return true;
+    }
+
+    // --- 5. 화면 전환 및 내비게이션 ---
+    window.switchView = function(viewId) {
+      ['view-home', 'view-select-type', 'view-grid', 'view-results'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+      document.getElementById(viewId).classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.goHome = function() {
+      switchView('view-home');
+    };
+
+    // 초대 링크 생성 및 클립보드 복사
+    window.createAndCopyLink = async function() {
+      const ok = await ensureGroupCreated();
+      if (!ok) return;
+      copyInviteLink();
+    };
+
+    function buildInviteUrl(includeData) {
+      const url = new URL(window.location.href.split('?')[0].split('#')[0]);
+      url.searchParams.set('group', appState.groupId);
+      url.searchParams.set('name', encodeURIComponent(appState.groupName));
+      url.searchParams.set('count', appState.memberCount.toString());
+      url.searchParams.set('wds', appState.timeSettings.weekdayStart.toString());
+      url.searchParams.set('wde', appState.timeSettings.weekdayEnd.toString());
+      url.searchParams.set('wes', appState.timeSettings.weekendStart.toString());
+      url.searchParams.set('wee', appState.timeSettings.weekendEnd.toString());
+
+      // 현재까지 입력된 데이터 요약도 URL 파라미터에 안전하게 포함 (클라우드 비연결 환경 대비)
+      if (includeData && Object.keys(appState.membersData).length > 0) {
+        try {
+          const encoded = btoa(encodeURIComponent(JSON.stringify(appState.membersData)));
+          if (encoded.length < 1800) {
+            url.searchParams.set('data', encoded);
+          }
+        } catch (e) {}
+      }
+      return url.toString();
+    }
+
+    window.copyInviteLink = function() {
+      if (!appState.groupId) {
+        createAndCopyLink();
+        return;
+      }
+      // 클라우드 연결 시에는 실시간 데이터를 쓰므로 링크에 데이터 사본을 넣지 않음
+      const shareUrl = buildInviteUrl(!(db && currentUser));
+      try {
+        window.history.replaceState({}, '', shareUrl);
+      } catch (e) {}
+
+      // iFrame 환경 호환 execCommand 복사
+      const tempInput = document.createElement('textarea');
+      tempInput.value = shareUrl;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+
+      if (window.location.protocol === 'file:') {
+        showToast('⚠️ 링크는 복사됐지만, 내 컴퓨터 파일 주소라 친구는 열 수 없어요. 웹에 올려서 사용하세요.');
+      } else if (!(db && currentUser)) {
+        showToast('⚠️ 링크는 복사됐지만, 클라우드 미연결 상태라 친구 일정이 나에게 공유되지 않아요.');
+      } else {
+        showToast('📋 초대 링크가 복사되었습니다! 모임원들에게 공유하세요.');
+      }
+    };
+
+    // [QR로 참여하기] 버튼: 초대 링크와 같은 주소를 QR로 보여주기
+    window.showInviteQr = async function() {
+      const ok = await ensureGroupCreated();
+      if (!ok) return;
+      const shareUrl = buildInviteUrl(!(db && currentUser));
+      openQrModal(shareUrl);
+      if (window.location.protocol === 'file:') {
+        showToast('⚠️ 내 컴퓨터 파일 주소라 QR을 찍어도 열리지 않아요. 웹에 올려서 사용하세요.');
+      }
+    };
+
+    // --- QR로 모임 참여하기 ---
+    let lastQrUrl = '';
+
+    function makeQr(url) {
+      if (typeof qrcode === 'undefined') return null;
+      // 링크가 길면 오류 정정 수준을 낮춰서라도 QR을 만듦
+      for (const level of ['M', 'L']) {
+        try {
+          const qr = qrcode(0, level);
+          qr.addData(url);
+          qr.make();
+          return qr;
+        } catch (e) { /* 다음 수준으로 재시도 */ }
+      }
+      return null;
+    }
+
+    window.openQrModal = function(url) {
+      lastQrUrl = url;
+      const box = document.getElementById('qrBox');
+      const qr = makeQr(url);
+      if (qr) {
+        box.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+        const svg = box.querySelector('svg');
+        if (svg) {
+          svg.style.width = '100%';
+          svg.style.height = '100%';
+        }
+      } else {
+        box.innerHTML = `<p class="text-xs text-amber-800 px-2">QR 코드를 만들 수 없어요. 인터넷 연결을 확인하거나 복사된 링크를 보내주세요.</p>`;
+      }
+      document.getElementById('qrGroupName').textContent = appState.groupName ? `${appState.groupName} · ${appState.memberCount}명` : '';
+      document.getElementById('qrLinkText').textContent = url;
+
+      const modal = document.getElementById('qrModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    window.closeQrModal = function() {
+      const modal = document.getElementById('qrModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    window.downloadQrImage = function() {
+      const qr = makeQr(lastQrUrl);
+      if (!qr) {
+        showToast('QR 이미지를 만들 수 없어요.');
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = qr.createDataURL(8, 16);
+      a.download = `${(appState.groupName || '모임').replace(/[\\/:*?"<>|]/g, '')}_초대QR.gif`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('💾 QR 이미지를 저장했어요. 단톡방에 올려도 좋아요!');
+    };
+
+    // [일정 기록 하기] 버튼 클릭
+    window.startScheduleEntry = async function() {
+      const ok = await ensureGroupCreated();
+      if (!ok) return;
+
+      const nickInput = document.getElementById('inputNickname').value.trim();
+      if (!nickInput) {
+        showToast('본인의 닉네임(이름)을 입력해주세요!');
+        document.getElementById('inputNickname').focus();
+        return;
+      }
+
+      // 닉네임이 바뀌었으면 이전 사람의 일정을 버리고 새 닉네임의 일정을 불러오기
+      if (appState.nickname !== nickInput) {
+        appState.nickname = nickInput;
+        appState.mySchedule = loadMySchedule(nickInput);
+      }
+      lsSet(LS_KEYS.nick(appState.groupId), nickInput);
+
+      document.getElementById('badgeUserInfo').textContent = `${appState.groupName} · ${appState.nickname}`;
+      updateTypeBadges();
+      switchView('view-select-type');
+    };
+
+    // [일정확인] 버튼 클릭
+    window.openResultsView = async function() {
+      const ok = await ensureGroupCreated();
+      if (!ok) return;
+
+      renderResults();
+      switchView('view-results');
+    };
+
+    function updateTypeBadges() {
+      const hasWeekday = Object.keys(appState.mySchedule).some(k => WEEKDAYS.includes(k.split('_')[0]));
+      const hasWeekend = Object.keys(appState.mySchedule).some(k => WEEKEND_DAYS.includes(k.split('_')[0]));
+
+      const wdBadge = document.getElementById('weekdayStatusBadge');
+      const weBadge = document.getElementById('weekendStatusBadge');
+
+      wdBadge.textContent = hasWeekday ? '작성중/완료 ✓' : '입력하기 →';
+      wdBadge.className = hasWeekday
+        ? 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800'
+        : 'text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+
+      weBadge.textContent = hasWeekend ? '작성중/완료 ✓' : '입력하기 →';
+      weBadge.className = hasWeekend
+        ? 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800'
+        : 'text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+    }
+
+    // --- 6. 시간표 그리드 입력 로직 ---
+    window.openGrid = function(mode) {
+      appState.currentGridMode = mode;
+      renderGrid();
+      switchView('view-grid');
+    };
+
+    window.switchGridMode = function() {
+      appState.currentGridMode = appState.currentGridMode === 'weekday' ? 'weekend' : 'weekday';
+      renderGrid();
+    };
+
+    window.selectBrush = function(status) {
+      appState.selectedBrush = status;
+      ['O', 'T', 'X'].forEach(s => {
+        const btn = document.getElementById(`brush-${s}`);
+        if (s === status) {
+          btn.classList.remove('border-transparent');
+          if (s === 'O') btn.classList.add('border-emerald-500', 'ring-2', 'ring-emerald-200');
+          if (s === 'T') btn.classList.add('border-amber-500', 'ring-2', 'ring-amber-200');
+          if (s === 'X') btn.classList.add('border-rose-500', 'ring-2', 'ring-rose-200');
+        } else {
+          btn.className = btn.className.replace(/border-(emerald|amber|rose)-500|ring-2|ring-(emerald|amber|rose)-200/g, '');
+          btn.classList.add('border-transparent');
+        }
+      });
+    };
+
+    function renderGrid() {
+      const isWeekday = appState.currentGridMode === 'weekday';
+      const days = isWeekday ? WEEKDAYS : WEEKEND_DAYS;
+      const hours = isWeekday ? WEEKDAY_HOURS : WEEKEND_HOURS;
+
+      document.getElementById('gridTitle').textContent = isWeekday ? '🗓️ 평일 일정 기록 (월-금)' : '🏡 주말 일정 기록 (토-일)';
+      document.getElementById('toggleGridBtn').textContent = isWeekday ? '주말 일정으로 →' : '← 평일 일정으로';
+
+      // 헤더 생성
+      const thead = document.getElementById('gridHead');
+      thead.innerHTML = `
+        <tr>
+          <th class="py-2.5 px-1 sm:px-2 w-20 sm:w-28 bg-amber-200/80 text-amber-950 border-r border-amber-300">시간</th>
+          ${days.map(d => `<th class="py-2.5 px-1">${d}</th>`).join('')}
+        </tr>
+      `;
+
+      // 바디 생성
+      const tbody = document.getElementById('gridBody');
+      tbody.innerHTML = hours.map(h => {
+        const timeLabel = `${String(h).padStart(2, '0')}:00`;
+        const cells = days.map(d => {
+          const key = `${d}_${h}`;
+          const val = appState.mySchedule[key] || '';
+          const meta = STATUS_META[val];
+          return `
+            <td data-key="${key}"
+                class="cell-tap cursor-pointer py-3 sm:py-3.5 px-1 min-h-[44px] border-l border-amber-200/60 ${meta.bg} ${meta.text} font-extrabold text-base sm:text-lg">
+              ${meta.icon || '<span class="text-amber-200 text-xs">·</span>'}
+            </td>
+          `;
+        }).join('');
+
+        return `
+          <tr>
+            <td class="py-2.5 px-1 sm:px-2 font-bold text-[11px] sm:text-xs text-amber-900 bg-amber-50/80 border-r border-amber-200 whitespace-nowrap">
+              <span>${timeLabel}</span><span class="hidden sm:inline">~${String(h + 1).padStart(2, '0')}:00</span>
+            </td>
+            ${cells}
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // 셀을 눌렀을 때 바뀔 다음 상태 계산
+    function getNextCellValue(key) {
+      const current = appState.mySchedule[key] || '';
+      // 이미 선택된 브러시와 같은 값이면 순환(또는 해제), 다르면 선택된 브러시 적용
+      if (current === appState.selectedBrush) {
+        const cycle = { 'O': 'T', 'T': 'X', 'X': '' };
+        return cycle[current];
+      }
+      return appState.selectedBrush;
+    }
+
+    // 셀 하나에 상태를 칠하기
+    function setCellValue(key, value, tdElement) {
+      if (value) {
+        appState.mySchedule[key] = value;
+      } else {
+        delete appState.mySchedule[key];
+      }
+      const meta = STATUS_META[value];
+      tdElement.className = `cell-tap cursor-pointer py-3 sm:py-3.5 px-1 min-h-[44px] border-l border-amber-200/60 ${meta.bg} ${meta.text} font-extrabold text-base sm:text-lg`;
+      tdElement.innerHTML = meta.icon || '<span class="text-amber-200 text-xs">·</span>';
+    }
+
+    // 셀 클릭 시 상태 변경
+    window.toggleCell = function(key, tdElement) {
+      setCellValue(key, getNextCellValue(key), tdElement);
+      saveDraft();
+    };
+
+    // --- 드래그로 여러 칸 한 번에 칠하기 ---
+    // PC: 클릭한 채로 끌기 / 모바일·태블릿: 칸을 꾹(약 0.3초) 누른 뒤 끌기
+    // (모바일에서 그냥 끌면 기존처럼 표가 스크롤됩니다)
+    function setupGridPainting() {
+      const tbody = document.getElementById('gridBody');
+      const LONG_PRESS_MS = 300;
+      const MOVE_TOLERANCE = 10;
+      let painting = false;       // 칠하는 중인지
+      let paintValue = '';        // 드래그 동안 칠할 값 (첫 칸 기준)
+      let pressTimer = null;
+      let touchStart = null;      // { x, y, td }
+      let touchMoved = false;
+      let lastTouchAt = 0;
+
+      const cellFrom = (el) => el && el.closest ? el.closest('td[data-key]') : null;
+
+      function startPaint(td) {
+        painting = true;
+        paintValue = getNextCellValue(td.dataset.key);
+        setCellValue(td.dataset.key, paintValue, td);
+      }
+      function paintCell(td) {
+        if (!painting || !td) return;
+        if ((appState.mySchedule[td.dataset.key] || '') !== paintValue) {
+          setCellValue(td.dataset.key, paintValue, td);
+        }
+      }
+      function endPaint() {
+        if (painting) saveDraft();
+        painting = false;
+      }
+
+      // 마우스
+      tbody.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || Date.now() - lastTouchAt < 800) return;
+        const td = cellFrom(e.target);
+        if (!td) return;
+        e.preventDefault();
+        startPaint(td);
+      });
+      tbody.addEventListener('mouseover', (e) => paintCell(cellFrom(e.target)));
+      window.addEventListener('mouseup', endPaint);
+
+      // 터치
+      tbody.addEventListener('touchstart', (e) => {
+        lastTouchAt = Date.now();
+        if (e.touches.length > 1) return;
+        const td = cellFrom(e.target);
+        if (!td) return;
+        const t = e.touches[0];
+        touchStart = { x: t.clientX, y: t.clientY, td };
+        touchMoved = false;
+        clearTimeout(pressTimer);
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          if (!touchMoved && touchStart) {
+            startPaint(touchStart.td);
+            if (navigator.vibrate) navigator.vibrate(15);
+          }
+        }, LONG_PRESS_MS);
+      }, { passive: true });
+
+      tbody.addEventListener('touchmove', (e) => {
+        if (!touchStart) return;
+        const t = e.touches[0];
+        if (painting) {
+          e.preventDefault(); // 칠하는 동안에는 스크롤 막기
+          paintCell(cellFrom(document.elementFromPoint(t.clientX, t.clientY)));
+          return;
+        }
+        if (Math.abs(t.clientX - touchStart.x) > MOVE_TOLERANCE || Math.abs(t.clientY - touchStart.y) > MOVE_TOLERANCE) {
+          touchMoved = true; // 일반 스크롤로 판단
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      }, { passive: false });
+
+      const onTouchEnd = (e) => {
+        lastTouchAt = Date.now();
+        if (!touchStart) return;
+        const wasTap = pressTimer !== null && !touchMoved && !painting;
+        clearTimeout(pressTimer);
+        pressTimer = null;
+        if (wasTap) {
+          // 짧게 톡 누르면 기존과 똑같이 한 칸만 변경
+          if (e.cancelable) e.preventDefault();
+          toggleCell(touchStart.td.dataset.key, touchStart.td);
+        }
+        endPaint();
+        touchStart = null;
+      };
+      tbody.addEventListener('touchend', onTouchEnd);
+      tbody.addEventListener('touchcancel', () => {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+        endPaint();
+        touchStart = null;
+      });
+      // 길게 누를 때 뜨는 메뉴 막기
+      tbody.addEventListener('contextmenu', (e) => {
+        if (cellFrom(e.target)) e.preventDefault();
+      });
+    }
+
+    window.fillAllCurrentGrid = function(status = '') {
+      const isWeekday = appState.currentGridMode === 'weekday';
+      const days = isWeekday ? WEEKDAYS : WEEKEND_DAYS;
+      const hours = isWeekday ? WEEKDAY_HOURS : WEEKEND_HOURS;
+
+      days.forEach(d => {
+        hours.forEach(h => {
+          const key = `${d}_${h}`;
+          if (status) {
+            appState.mySchedule[key] = status;
+          } else {
+            delete appState.mySchedule[key];
+          }
+        });
+      });
+      saveDraft();
+      renderGrid();
+      if (status === 'O') showToast('현재 시간표가 모두 가능(⭕)으로 채워졌습니다.');
+      else if (status === 'X') showToast('현재 시간표가 모두 불가능(❌)으로 채워졌습니다.');
+      else showToast('현재 시간표가 초기화되었습니다.');
+    };
+
+    window.saveCurrentGridAndBack = async function() {
+      await persistMySchedule();
+      updateTypeBadges();
+      switchView('view-select-type');
+      showToast('임시 저장되었습니다!');
+    };
+
+    window.saveAndGoResults = async function() {
+      await persistMySchedule();
+      renderResults();
+      switchView('view-results');
+      showToast('🎉 일정이 성공적으로 등록되었습니다!');
+    };
+
+    async function persistMySchedule() {
+      if (!appState.nickname) return;
+
+      const memberRecord = {
+        nickname: appState.nickname,
+        schedule: { ...appState.mySchedule },
+        updatedAt: Date.now()
+      };
+
+      appState.membersData[appState.nickname] = memberRecord;
+      saveDraft();
+
+      if (db && currentUser && appState.groupId) {
+        try {
+          const docId = encodeURIComponent(appState.nickname);
+          const memberDocRef = doc(db, 'artifacts', appId, 'public', 'data', `meet_members_${appState.groupId}`, docId);
+          await setDoc(memberDocRef, memberRecord, { merge: true });
+        } catch (err) {
+          console.error("일정 저장 오류:", err);
+        }
+      }
+    }
+
+    // --- 7. 1순위 / 2순위 일정 분석 및 결과 렌더링 ---
+    function analyzeSchedules() {
+      const members = Object.values(appState.membersData);
+      const registeredCount = members.length;
+      const targetCount = Math.max(appState.memberCount, registeredCount);
+
+      const allSlots = [];
+      WEEKDAYS.forEach(d => WEEKDAY_HOURS.forEach(h => allSlots.push({ day: d, hour: h, isWeekend: false })));
+      WEEKEND_DAYS.forEach(d => WEEKEND_HOURS.forEach(h => allSlots.push({ day: d, hour: h, isWeekend: true })));
+
+      const rank1 = [];
+      const rank2 = [];
+
+      if (registeredCount === 0) {
+        return { rank1, rank2, registeredCount, targetCount };
+      }
+
+      allSlots.forEach(slot => {
+        const key = `${slot.day}_${slot.hour}`;
+        const available = [];   // O
+        const onlineOnly = [];  // T
+        const unavailable = []; // X 또는 미입력
+
+        members.forEach(m => {
+          const st = (m.schedule && m.schedule[key]) || '';
+          if (st === 'O') available.push(m.nickname);
+          else if (st === 'T') onlineOnly.push(m.nickname);
+          else unavailable.push(m.nickname);
+        });
+
+        const totalPossible = available.length + onlineOnly.length;
+
+        // 1순위: 현재 등록된 모임원 전원이 가능(O 또는 T)한 시간대 (최소 1명 이상 등록 시)
+        if (totalPossible === registeredCount && registeredCount > 0) {
+          rank1.push({
+            ...slot,
+            available,
+            onlineOnly,
+            unavailable,
+            // 오프라인(O) 인원이 많을수록 우선 정렬
+            score: available.length * 10 + onlineOnly.length
+          });
+        }
+        // 2순위: 딱 1명이 불가능하지만 나머지 인원(최소 1명 이상)이 가능한 시간대
+        else if (unavailable.length === 1 && totalPossible >= 1 && registeredCount >= 2) {
+          rank2.push({
+            ...slot,
+            available,
+            onlineOnly,
+            unavailable,
+            score: available.length * 10 + onlineOnly.length
+          });
+        }
+      });
+
+      // 오프라인 가능 인원이 많은 순으로 정렬
+      // 같은 요일에 연달아 있고 응답 구성이 같은 시간대는 하나로 묶기 (예: 17-18, 18-19 → 17-19)
+      const merged1 = mergeConsecutiveSlots(rank1);
+      const merged2 = mergeConsecutiveSlots(rank2);
+
+      // 정렬: 전원 대면 가능 우선 → 오프라인 인원 많은 순 → 긴 시간 순 → 요일 순
+      const dayIdx = (d) => [...WEEKDAYS, ...WEEKEND_DAYS].indexOf(d);
+      const sorter = (a, b) =>
+        (a.onlineOnly.length === 0 ? 0 : 1) - (b.onlineOnly.length === 0 ? 0 : 1) ||
+        b.score - a.score ||
+        (b.endHour - b.startHour) - (a.endHour - a.startHour) ||
+        dayIdx(a.day) - dayIdx(b.day) ||
+        a.startHour - b.startHour;
+      merged1.sort(sorter);
+      merged2.sort(sorter);
+
+      return { rank1: merged1, rank2: merged2, registeredCount, targetCount };
+    }
+
+    function mergeConsecutiveSlots(slots) {
+      const allDays = [...WEEKDAYS, ...WEEKEND_DAYS];
+      const signature = (s) => [s.available.join('|'), s.onlineOnly.join('|'), s.unavailable.join('|')].join('#');
+      const ordered = [...slots].sort((a, b) => allDays.indexOf(a.day) - allDays.indexOf(b.day) || a.hour - b.hour);
+      const result = [];
+      ordered.forEach(s => {
+        const sig = signature(s);
+        const last = result[result.length - 1];
+        if (last && last.day === s.day && last.endHour === s.hour && last.sig === sig) {
+          last.endHour = s.hour + 1;
+        } else {
+          result.push({ ...s, startHour: s.hour, endHour: s.hour + 1, sig });
+        }
+      });
+      return result;
+    }
+
+    function formatSlotTime(slot) {
+      const dayFull = `${slot.day}요일`;
+      const startH = slot.startHour ?? slot.hour;
+      const endH = slot.endHour ?? slot.hour + 1;
+      const start = `${String(startH).padStart(2, '0')}:00`;
+      const end = `${String(endH).padStart(2, '0')}:00`;
+      const duration = endH - startH;
+      return `${dayFull} ${start}-${end}${duration > 1 ? ` <span class="text-xs font-bold opacity-70">(${duration}시간)</span>` : ''}`;
+    }
+
+    function renderResults() {
+      const { rank1, rank2, registeredCount, targetCount } = analyzeSchedules();
+
+      document.getElementById('resGroupName').textContent = appState.groupName || '우리 모임';
+      document.getElementById('resMemberProgress').textContent = `${registeredCount} / ${appState.memberCount}명 등록완료`;
+
+      // 아직 입력하지 않은 인원이 있으면 추천이 '잠정'임을 알려줌
+      const pendingCount = appState.memberCount - registeredCount;
+      const pendingEl = document.getElementById('resPendingNotice');
+      const rank1LabelEl = document.getElementById('rank1Label');
+      if (registeredCount > 0 && pendingCount > 0) {
+        pendingEl.textContent = `⏳ 아직 ${pendingCount}명이 일정을 입력하지 않았어요. 아래 추천은 지금까지 등록한 ${registeredCount}명 기준이라, 나머지가 입력하면 바뀔 수 있어요.`;
+        pendingEl.classList.remove('hidden');
+        rank1LabelEl.textContent = `등록한 ${registeredCount}명 모두 가능 (잠정 · 온라인 포함)`;
+      } else {
+        pendingEl.classList.add('hidden');
+        rank1LabelEl.textContent = '모두가 가능한 시간 (온라인 포함)';
+      }
+
+      // 참여한 모임원 칩 렌더링
+      const chipsEl = document.getElementById('resMemberChips');
+      const memberNames = Object.keys(appState.membersData);
+      if (memberNames.length === 0) {
+        chipsEl.innerHTML = `<span class="text-xs text-amber-700">아직 일정을 등록한 모임원이 없습니다.</span>`;
+      } else {
+        chipsEl.innerHTML = memberNames.map(name => `
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-bold">
+            👤 ${escapeHtml(name)}
+          </span>
+        `).join('');
+      }
+      // 아직 입력하지 않은 인원을 점선 칩으로 표시
+      const notYet = appState.memberCount - memberNames.length;
+      if (notYet > 0) {
+        chipsEl.innerHTML += Array.from({ length: notYet }).map(() => `
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-dashed border-rose-300 bg-white text-rose-500 text-xs font-bold">
+            ❔ 미입력
+          </span>
+        `).join('');
+      }
+
+      // 1순위 렌더링
+      const rank1El = document.getElementById('rank1List');
+      if (rank1.length === 0) {
+        rank1El.innerHTML = `
+          <div class="p-3 rounded-2xl bg-white border border-amber-200 text-xs text-amber-800">
+            ${registeredCount === 0 ? '일정을 먼저 등록해주세요!' : '아직 전원 모두 가능한 공통 시간이 없습니다. 2순위를 확인해보세요!'}
+          </div>
+        `;
+      } else {
+        // 전원 대면 가능 시간과 온라인 포함 시간을 작은 제목으로 구분 (대면 가능이 항상 위)
+        let prevGroup = null;
+        rank1El.innerHTML = rank1.slice(0, 5).map(item => {
+          const isFaceToFace = item.onlineOnly.length === 0;
+          const group = isFaceToFace ? 'f2f' : 'online';
+          let subHeader = '';
+          if (group !== prevGroup) {
+            subHeader = isFaceToFace
+              ? `<p class="text-[11px] font-extrabold text-emerald-800 pl-1">🤝 전원 대면 가능</p>`
+              : `<p class="text-[11px] font-extrabold text-amber-700 pl-1 ${prevGroup ? 'pt-1' : ''}">💻 일부 온라인 참여</p>`;
+            prevGroup = group;
+          }
+          const onlineNote = !isFaceToFace
+            ? `<span class="text-xs font-bold text-amber-700 ml-1">(🔺온라인: ${item.onlineOnly.map(escapeHtml).join(', ')})</span>`
+            : `<span class="text-xs font-bold text-emerald-700 ml-1">(전원 대면 가능!)</span>`;
+          return `${subHeader}
+            <div class="p-3 rounded-2xl bg-white border ${isFaceToFace ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-emerald-300'} flex flex-wrap items-center justify-between gap-1 shadow-2xs">
+              <span class="font-extrabold text-sm text-emerald-950">${formatSlotTime(item)}</span>
+              ${onlineNote}
+            </div>
+          `;
+        }).join('');
+        if (rank1.length > 5) {
+          rank1El.innerHTML += `<p class="text-[11px] text-emerald-800 font-semibold text-right">외 ${rank1.length - 5}개 시간대 더 있음 (전체시간표 확인)</p>`;
+        }
+      }
+
+      // 2순위 렌더링
+      const rank2El = document.getElementById('rank2List');
+      if (rank2.length === 0) {
+        rank2El.innerHTML = `
+          <div class="p-3 rounded-2xl bg-white border border-amber-200 text-xs text-amber-800">
+            ${registeredCount < 2 ? '2명 이상 일정을 등록하면 2순위 추천이 표시됩니다.' : '1명만 제외하고 가능한 시간대가 없습니다.'}
+          </div>
+        `;
+      } else {
+        rank2El.innerHTML = rank2.slice(0, 5).map(item => {
+          const possibleCount = item.available.length + item.onlineOnly.length;
+          const missingPerson = item.unavailable.map(escapeHtml).join(', ');
+          const onlineTag = item.onlineOnly.length > 0 ? ` · 🔺${item.onlineOnly.join(',')}` : '';
+          return `
+            <div class="p-3 rounded-2xl bg-white border border-dashed border-amber-400 flex flex-wrap items-center justify-between gap-1">
+              <span class="font-extrabold text-sm text-amber-950">${formatSlotTime(item)}</span>
+              <span class="text-xs font-bold text-amber-800">(${possibleCount}명 가능, <span class="text-rose-600">${missingPerson} ❌</span>${onlineTag})</span>
+            </div>
+          `;
+        }).join('');
+        if (rank2.length > 5) {
+          rank2El.innerHTML += `<p class="text-[11px] text-amber-800 font-semibold text-right">외 ${rank2.length - 5}개 시간대 더 있음</p>`;
+        }
+      }
+    }
+
+    // --- 8. 전체시간표 모달 로직 ---
+    window.openAllSchedulesModal = function() {
+      document.getElementById('allSchedulesModal').classList.remove('hidden');
+      document.getElementById('allSchedulesModal').classList.add('flex');
+      renderAllSchedulesModal();
+    };
+
+    window.closeAllSchedulesModal = function() {
+      document.getElementById('allSchedulesModal').classList.add('hidden');
+      document.getElementById('allSchedulesModal').classList.remove('flex');
+    };
+
+    window.switchModalTab = function(tab) {
+      appState.modalTab = tab;
+      document.getElementById('modalTabWeekday').className = tab === 'weekday'
+        ? 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-500 text-white'
+        : 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-100 text-amber-800';
+      document.getElementById('modalTabWeekend').className = tab === 'weekend'
+        ? 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-500 text-white'
+        : 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-100 text-amber-800';
+      renderAllSchedulesModal();
+    };
+
+    function renderAllSchedulesModal() {
+      const isWeekday = appState.modalTab === 'weekday';
+      const days = isWeekday ? WEEKDAYS : WEEKEND_DAYS;
+      const hours = isWeekday ? WEEKDAY_HOURS : WEEKEND_HOURS;
+      const members = Object.values(appState.membersData);
+      const total = members.length;
+
+      const thead = document.getElementById('allTableHead');
+      thead.innerHTML = `
+        <tr>
+          <th class="py-2.5 px-1 sm:px-2 border-b border-r border-amber-300 w-16 sm:w-24 bg-amber-200/70">시간</th>
+          ${days.map(d => `<th class="py-2.5 px-1 border-b border-amber-300">${d}</th>`).join('')}
+        </tr>
+      `;
+
+      const tbody = document.getElementById('allTableBody');
+      tbody.innerHTML = hours.map(h => {
+        const timeStr = `${String(h).padStart(2, '0')}:00`;
+        const cells = days.map(d => {
+          const key = `${d}_${h}`;
+          let oCount = 0;
+          let tCount = 0;
+          members.forEach(m => {
+            const st = (m.schedule && m.schedule[key]) || '';
+            if (st === 'O') oCount++;
+            else if (st === 'T') tCount++;
+          });
+          const okCount = oCount + tCount;
+
+          let bgClass = 'bg-white text-gray-400';
+          if (total > 0) {
+            if (okCount === total) bgClass = 'bg-emerald-100 text-emerald-900 font-extrabold';
+            else if (okCount === total - 1 && total >= 2) bgClass = 'bg-amber-100 text-amber-900 font-bold';
+            else if (okCount > 0) bgClass = 'bg-amber-50/60 text-amber-700';
+          }
+
+          return `
+            <td onclick="inspectSlot('${d}', ${h})" class="cursor-pointer py-2.5 sm:py-3 px-0.5 sm:px-1 border-l border-amber-200 hover:ring-2 hover:ring-amber-400 transition ${bgClass}">
+              <div class="text-[11px] sm:text-xs">${okCount}/${total}<span class="hidden sm:inline">명</span></div>
+              ${tCount > 0 ? `<div class="text-[10px] text-amber-700">(🔺${tCount})</div>` : ''}
+            </td>
+          `;
+        }).join('');
+
+        return `
+          <tr>
+            <td class="py-2.5 px-1 font-bold text-[11px] sm:text-xs text-amber-900 bg-amber-50 border-r border-amber-200 whitespace-nowrap">${timeStr}</td>
+            ${cells}
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.inspectSlot = function(day, hour) {
+      const key = `${day}_${hour}`;
+      const members = Object.values(appState.membersData);
+      const detailBox = document.getElementById('slotDetailBox');
+
+      if (members.length === 0) {
+        detailBox.innerHTML = `<span class="text-amber-800">아직 등록된 모임원이 없습니다.</span>`;
+        return;
+      }
+
+      const badges = members.map(m => {
+        const st = (m.schedule && m.schedule[key]) || '';
+        const meta = STATUS_META[st];
+        return `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-200 bg-white font-bold text-xs">
+          ${escapeHtml(m.nickname)}: ${meta.icon || '⬜'} <span class="text-[11px] font-normal text-gray-600">${meta.label}</span>
+        </span>`;
+      }).join('');
+
+      detailBox.innerHTML = `
+        <div class="w-full space-y-1.5">
+          <div class="font-extrabold text-amber-950">📌 ${day}요일 ${String(hour).padStart(2, '0')}:00 - ${String(hour + 1).padStart(2, '0')}:00 상세 현황</div>
+          <div class="flex flex-wrap gap-1.5">${badges}</div>
+        </div>
+      `;
+    };
+
+    // --- 9. 유틸리티 함수 ---
+    function showToast(msg) {
+      const toast = document.getElementById('toastBox');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // --- 10. 시간 범위 설정 모달 로직 ---
+    function populateTimeSelects() {
+      const startIds = ['setWeekdayStart', 'setWeekendStart'];
+      const endIds = ['setWeekdayEnd', 'setWeekendEnd'];
+
+      startIds.forEach(id => {
+        const el = document.getElementById(id);
+        el.innerHTML = '';
+        for (let h = 0; h <= 23; h++) {
+          const opt = document.createElement('option');
+          opt.value = h;
+          opt.textContent = `${String(h).padStart(2, '0')}:00`;
+          el.appendChild(opt);
+        }
+      });
+
+      endIds.forEach(id => {
+        const el = document.getElementById(id);
+        el.innerHTML = '';
+        for (let h = 1; h <= 24; h++) {
+          const opt = document.createElement('option');
+          opt.value = h;
+          opt.textContent = `${String(h).padStart(2, '0')}:00`;
+          el.appendChild(opt);
+        }
+      });
+    }
+
+    window.openSettingsModal = function() {
+      populateTimeSelects();
+      document.getElementById('setWeekdayStart').value = appState.timeSettings.weekdayStart;
+      document.getElementById('setWeekdayEnd').value = appState.timeSettings.weekdayEnd;
+      document.getElementById('setWeekendStart').value = appState.timeSettings.weekendStart;
+      document.getElementById('setWeekendEnd').value = appState.timeSettings.weekendEnd;
+
+      // 초대받은 사람은 시간 설정을 볼 수만 있고 바꿀 수 없음
+      const locked = !isGroupOwner();
+      ['setWeekdayStart', 'setWeekdayEnd', 'setWeekendStart', 'setWeekendEnd'].forEach(id => {
+        document.getElementById(id).disabled = locked;
+      });
+      document.querySelectorAll('#settingsModal button[type="button"]').forEach(btn => {
+        btn.disabled = locked;
+        btn.classList.toggle('opacity-50', locked);
+        btn.classList.toggle('cursor-not-allowed', locked);
+      });
+      document.getElementById('settingsLockNote').classList.toggle('hidden', !locked);
+
+      const modal = document.getElementById('settingsModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    window.closeSettingsModal = function() {
+      const modal = document.getElementById('settingsModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    window.resetTimeSettings = function() {
+      document.getElementById('setWeekdayStart').value = 16;
+      document.getElementById('setWeekdayEnd').value = 23;
+      document.getElementById('setWeekendStart').value = 9;
+      document.getElementById('setWeekendEnd').value = 23;
+      showToast('기본 시간(평일 16~23시, 주말 9~23시)으로 맞춰졌습니다. 저장을 눌러주세요.');
+    };
+
+    window.saveTimeSettings = async function() {
+      if (!isGroupOwner()) {
+        showToast('🔒 시간 설정은 모임을 만든 사람만 바꿀 수 있어요.');
+        return;
+      }
+      const wdStart = parseInt(document.getElementById('setWeekdayStart').value, 10);
+      const wdEnd = parseInt(document.getElementById('setWeekdayEnd').value, 10);
+      const weStart = parseInt(document.getElementById('setWeekendStart').value, 10);
+      const weEnd = parseInt(document.getElementById('setWeekendEnd').value, 10);
+
+      if (wdStart >= wdEnd) {
+        showToast('평일 종료 시간은 시작 시간보다 늦어야 합니다!');
+        return;
+      }
+      if (weStart >= weEnd) {
+        showToast('주말 종료 시간은 시작 시간보다 늦어야 합니다!');
+        return;
+      }
+
+      applyTimeSettings({
+        weekdayStart: wdStart,
+        weekdayEnd: wdEnd,
+        weekendStart: weStart,
+        weekendEnd: weEnd
+      });
+
+      if (db && currentUser && appState.groupId) {
+        try {
+          const groupDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'meet_groups', appState.groupId);
+          await setDoc(groupDocRef, {
+            timeSettings: appState.timeSettings,
+            updatedAt: Date.now()
+          }, { merge: true });
+        } catch (err) {
+          console.error("시간 설정 저장 오류:", err);
+        }
+      }
+
+      if (!document.getElementById('view-grid').classList.contains('hidden')) {
+        renderGrid();
+      }
+      if (!document.getElementById('view-results').classList.contains('hidden')) {
+        renderResults();
+      }
+      if (!document.getElementById('allSchedulesModal').classList.contains('hidden')) {
+        renderAllSchedulesModal();
+      }
+
+      closeSettingsModal();
+      showToast('⏰ 모임 시간대 설정이 적용되었습니다!');
+    };
+
+    // 앱 시작
+    window.addEventListener('DOMContentLoaded', () => {
+      applyTimeSettings(appState.timeSettings);
+      setupGridPainting();
+      initBackend();
+    });
+  </script>
+</body>
+</html>
